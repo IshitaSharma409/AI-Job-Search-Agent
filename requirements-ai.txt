@@ -1,0 +1,8 @@
+streamlit
+requests
+pypdf
+python-docx
+langchain-groq
+langgraph
+sentence-transformers
+chromadb

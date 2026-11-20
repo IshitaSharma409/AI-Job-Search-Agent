@@ -1,0 +1,44 @@
+# Virtual environments
+.venv/
+.venv*/
+backend/.venv/
+venv/
+ENV/
+
+# Python cache & build
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+.vite/
+
+# Resumes and user upload data
+uploads/
+private_uploads/
+resume.pdf
+*.pdf
+*.docx
+
+# Local databases and vector stores
+*.db
+*.sqlite3
+.job_vectors/
+
+# Logs and OS files
+*.log
+.DS_Store
+Thumbs.db
