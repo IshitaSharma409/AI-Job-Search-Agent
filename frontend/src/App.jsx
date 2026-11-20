@@ -23,7 +23,7 @@ export default function App() {
             </div>
             <div>
               <span className="font-bold text-lg text-slate-900 tracking-tight">AI Job Search Agent</span>
-              <span className="ml-2 text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Phase 2 Setup</span>
+              <span className="ml-2 text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">v1.0.0 Ready</span>
             </div>
           </div>
           <nav className="flex space-x-1">
