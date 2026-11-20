@@ -91,8 +91,8 @@ Create a `.env` file in the project root based on `.env.example`:
 - [x] **Phase 0:** Prepare and inspect the existing project
 - [x] **Phase 1:** Requirements and design specifications (`docs/`)
 - [x] **Phase 2:** Development environment and project setup (`backend/`, `frontend/`, Git, `.env`)
-- [ ] **Phase 3:** Backend foundation with FastAPI (Next)
-- [ ] **Phase 4:** Database design and PostgreSQL
+- [x] **Phase 3:** Backend foundation with FastAPI (`backend/app/main.py`, CORS, modular routers)
+- [ ] **Phase 4:** Database design and PostgreSQL (Next)
 - [ ] **Phase 5:** Frontend foundation with React
 - [ ] **Phase 6:** Resume upload and secure file handling
 - [ ] **Phase 7:** Resume parsing and candidate profile extraction
