@@ -69,14 +69,19 @@ export const listResumes = async () => {
   return response.data;
 };
 
-// Job Discovery & Search Endpoints
+// Multi-Source Platform Metadata & Job Search Endpoints
+export const getSourcePlatforms = async () => {
+  const response = await apiClient.get('/jobs/sources');
+  return response.data;
+};
+
 export const searchJobs = async (params = {}) => {
   const payload = {
     query: params.query || '',
     location: params.location || 'Remote',
     work_arrangement: params.work_arrangement || null,
     limit: params.limit || 50,
-    sources: params.sources || ['existing', 'himalayas', 'themuse'],
+    sources: params.sources && params.sources.length > 0 ? params.sources : null,
   };
   const response = await apiClient.post('/jobs/search', payload);
   return response.data;
@@ -97,10 +102,15 @@ export const getJobDetail = async (jobId) => {
   return response.data;
 };
 
-// Application Tracking Endpoints
+// Real Application & Interview Tracking Endpoints
 export const getApplications = async (statusFilter = null) => {
   const params = statusFilter ? { status_filter: statusFilter } : {};
   const response = await apiClient.get('/applications/', { params });
+  return response.data;
+};
+
+export const getApplicationStats = async () => {
+  const response = await apiClient.get('/applications/stats');
   return response.data;
 };
 

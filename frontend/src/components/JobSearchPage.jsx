@@ -2,9 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { 
   Search, MapPin, Briefcase, Filter, Sparkles, Building, ExternalLink, 
   Bookmark, CheckCircle2, AlertCircle, RefreshCw, ChevronDown, ChevronUp,
-  Layers, SlidersHorizontal, Award
+  Layers, SlidersHorizontal, ShieldAlert, Check, Send, Calendar, DollarSign
 } from 'lucide-react';
-import { searchJobs, syncExistingJobs, createApplication, getApplications } from '../services/api';
+import { 
+  searchJobs, getSourcePlatforms, syncExistingJobs, 
+  createApplication, getApplications 
+} from '../services/api';
 
 export default function JobSearchPage() {
   const [query, setQuery] = useState('');
@@ -12,31 +15,72 @@ export default function JobSearchPage() {
   const [workArrangement, setWorkArrangement] = useState('');
   const [minScore, setMinScore] = useState(0);
 
+  // Platform sources selection
+  const [platformCatalog, setPlatformCatalog] = useState([]);
+  const [selectedSourceIds, setSelectedSourceIds] = useState(new Set());
+  const [showSourceFilter, setShowSourceFilter] = useState(false);
+
+  // Search Results & Transparency
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [jobs, setJobs] = useState([]);
   const [totalResults, setTotalResults] = useState(0);
+  const [sourcesSearched, setSourcesSearched] = useState([]);
+  const [sourcesUnavailable, setSourcesUnavailable] = useState([]);
   const [error, setError] = useState(null);
   const [syncNotice, setSyncNotice] = useState(null);
 
+  // Action states
   const [expandedJobId, setExpandedJobId] = useState(null);
   const [savedJobIds, setSavedJobIds] = useState(new Set());
-  const [savingJobId, setSavingJobId] = useState(null);
+  const [appliedJobIds, setAppliedJobIds] = useState(new Set());
+  const [actionJobId, setActionJobId] = useState(null);
 
   useEffect(() => {
-    // Initial search and load saved applications
+    loadSourcePlatforms();
+    loadApplicationState();
     handleSearch();
-    loadSavedApplications();
   }, []);
 
-  const loadSavedApplications = async () => {
+  const loadSourcePlatforms = async () => {
+    try {
+      const platforms = await getSourcePlatforms();
+      setPlatformCatalog(platforms);
+      // By default select all platforms
+      setSelectedSourceIds(new Set(platforms.map(p => p.id)));
+    } catch (err) {
+      console.error('Error fetching source catalog:', err);
+    }
+  };
+
+  const loadApplicationState = async () => {
     try {
       const apps = await getApplications();
-      const ids = new Set(apps.map(a => a.job_id));
-      setSavedJobIds(ids);
+      const saved = new Set(apps.filter(a => a.status === 'saved').map(a => a.job_id));
+      const applied = new Set(apps.filter(a => a.status === 'applied').map(a => a.job_id));
+      setSavedJobIds(saved);
+      setAppliedJobIds(applied);
     } catch (err) {
-      console.error('Error fetching saved applications:', err);
+      console.error('Error fetching applications state:', err);
     }
+  };
+
+  const handleSourceToggle = (sourceId) => {
+    const next = new Set(selectedSourceIds);
+    if (next.has(sourceId)) {
+      next.delete(sourceId);
+    } else {
+      next.add(sourceId);
+    }
+    setSelectedSourceIds(next);
+  };
+
+  const handleSelectAllSources = () => {
+    setSelectedSourceIds(new Set(platformCatalog.map(p => p.id)));
+  };
+
+  const handleClearSources = () => {
+    setSelectedSourceIds(new Set());
   };
 
   const handleSearch = async (e) => {
@@ -45,14 +89,22 @@ export default function JobSearchPage() {
     setError(null);
 
     try {
+      const sourcesPayload = selectedSourceIds.size > 0 
+        ? Array.from(selectedSourceIds) 
+        : null;
+
       const data = await searchJobs({
         query: query,
         location: location,
         work_arrangement: workArrangement || null,
+        sources: sourcesPayload,
         limit: 50,
       });
+
       setJobs(data.results || []);
       setTotalResults(data.total_results || 0);
+      setSourcesSearched(data.sources_searched || []);
+      setSourcesUnavailable(data.sources_unavailable || []);
     } catch (err) {
       setError(err.message || 'Error occurred while querying job feeds.');
     } finally {
@@ -65,8 +117,7 @@ export default function JobSearchPage() {
     setSyncNotice(null);
     try {
       const res = await syncExistingJobs();
-      setSyncNotice(`Synced ${res.synced_count || 218} jobs from local job_agent.db!`);
-      // Re-trigger search to display fresh jobs
+      setSyncNotice(`Synced ${res.synced_count || 218} jobs from local verified vault!`);
       await handleSearch();
     } catch (err) {
       setError(err.message || 'Failed to sync existing job collection.');
@@ -75,23 +126,28 @@ export default function JobSearchPage() {
     }
   };
 
-  const handleSaveJob = async (job) => {
+  const handleExplicitAction = async (job, targetStatus) => {
     const jId = job.id || job.job_id || `job_${Date.now()}`;
-    setSavingJobId(jId);
+    setActionJobId(`${jId}_${targetStatus}`);
 
     try {
       await createApplication({
         job_id: jId,
         job_title: job.title,
         company: job.company,
-        status: 'saved',
-        notes: `Saved from Search. Match Score: ${job.score || 85}%. Source: ${job.source || 'Aggregator'}.`,
+        status: targetStatus,
+        notes: `Recorded on ${new Date().toLocaleDateString()} from ${job.source}. Match score: ${job.score || 85}%`,
       });
-      setSavedJobIds(prev => new Set([...prev, jId]));
+
+      if (targetStatus === 'saved') {
+        setSavedJobIds(prev => new Set([...prev, jId]));
+      } else if (targetStatus === 'applied') {
+        setAppliedJobIds(prev => new Set([...prev, jId]));
+      }
     } catch (err) {
-      console.error('Error saving job:', err);
+      console.error('Error saving application:', err);
     } finally {
-      setSavingJobId(null);
+      setActionJobId(null);
     }
   };
 
@@ -99,7 +155,6 @@ export default function JobSearchPage() {
     setExpandedJobId(expandedJobId === jobId ? null : jobId);
   };
 
-  // Filter jobs by minimum score
   const filteredJobs = jobs.filter(j => (j.score || 0) >= minScore);
 
   return (
@@ -109,10 +164,10 @@ export default function JobSearchPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900 flex items-center space-x-2">
             <Search className="h-6 w-6 text-emerald-600" />
-            <span>Discover & Match Opportunities</span>
+            <span>Multi-Source Real Job Discovery</span>
           </h1>
           <p className="text-sm text-slate-600 mt-1">
-            Search multi-source feeds with cryptographic SHA-256 deduplication and transparent 5-factor scoring.
+            Search authorized public feeds, company ATS boards, and local vault with legal compliance transparency.
           </p>
         </div>
         <button
@@ -125,7 +180,7 @@ export default function JobSearchPage() {
         </button>
       </div>
 
-      {/* Sync Success Notice */}
+      {/* Sync Success Alert */}
       {syncNotice && (
         <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium flex items-center justify-between">
           <div className="flex items-center space-x-2">
@@ -136,22 +191,20 @@ export default function JobSearchPage() {
         </div>
       )}
 
-      {/* Search & Filter Bar */}
+      {/* Main Search Panel */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
         <form onSubmit={handleSearch} className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          {/* Query input */}
           <div className="md:col-span-5 relative">
             <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-3.5" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Job title, skills (e.g. Python, AI Engineer, FastAPI)..."
+              placeholder="Keywords (e.g. Python, AI Engineer, FastAPI)..."
               className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
             />
           </div>
 
-          {/* Location input */}
           <div className="md:col-span-4 relative">
             <MapPin className="h-4 w-4 text-slate-400 absolute left-3.5 top-3.5" />
             <input
@@ -163,21 +216,99 @@ export default function JobSearchPage() {
             />
           </div>
 
-          {/* Search Button */}
-          <div className="md:col-span-3">
+          <div className="md:col-span-3 flex space-x-2">
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm transition shadow-sm flex items-center justify-center space-x-2 disabled:opacity-50"
+              className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm transition shadow-sm flex items-center justify-center space-x-2 disabled:opacity-50"
             >
               <Search className="h-4 w-4" />
-              <span>{loading ? 'Searching...' : 'Find Matches'}</span>
+              <span>{loading ? 'Searching...' : 'Find Jobs'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSourceFilter(!showSourceFilter)}
+              className={`p-2.5 rounded-xl border transition ${
+                showSourceFilter 
+                  ? 'bg-slate-900 text-white border-slate-900' 
+                  : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+              }`}
+              title="Filter by platform"
+            >
+              <Filter className="h-4 w-4" />
             </button>
           </div>
         </form>
 
-        {/* Filter Pills */}
-        <div className="flex flex-wrap items-center justify-between pt-3 border-t border-slate-100 gap-3 text-xs">
+        {/* Multi-Source Platform Filter Drawer */}
+        {showSourceFilter && (
+          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-200">
+              <span className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                Select Job Platforms & Authorized Feeds
+              </span>
+              <div className="space-x-3 text-xs">
+                <button 
+                  onClick={handleSelectAllSources}
+                  className="text-emerald-700 font-semibold hover:underline"
+                >
+                  Select All
+                </button>
+                <button 
+                  onClick={handleClearSources}
+                  className="text-slate-500 font-semibold hover:underline"
+                >
+                  Clear All
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 pt-1">
+              {platformCatalog.map(platform => {
+                const isSelected = selectedSourceIds.has(platform.id);
+                const isConnected = platform.is_connected;
+
+                return (
+                  <label
+                    key={platform.id}
+                    className={`flex items-start space-x-2.5 p-2.5 rounded-lg border text-xs cursor-pointer transition ${
+                      isSelected
+                        ? 'bg-white border-emerald-400 shadow-2xs'
+                        : 'bg-slate-100/60 border-slate-200 text-slate-500'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => handleSourceToggle(platform.id)}
+                      className="mt-0.5 rounded text-emerald-600 focus:ring-emerald-500"
+                    />
+                    <div className="flex-1 space-y-0.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-slate-800">{platform.name}</span>
+                        {isConnected ? (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">
+                            Live API
+                          </span>
+                        ) : (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold" title={platform.compliance_note}>
+                            Key Required
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 leading-tight">
+                        {platform.access_method}
+                      </p>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Filter Pills (Arrangement & Min Score) */}
+        <div className="flex flex-wrap items-center justify-between pt-2 border-t border-slate-100 gap-3 text-xs">
           <div className="flex items-center space-x-2">
             <span className="font-semibold text-slate-500">Arrangement:</span>
             {[
@@ -201,7 +332,6 @@ export default function JobSearchPage() {
             ))}
           </div>
 
-          {/* Min Score Filter */}
           <div className="flex items-center space-x-2">
             <span className="font-semibold text-slate-500">Min Score:</span>
             {[0, 60, 75, 85].map(score => (
@@ -222,6 +352,34 @@ export default function JobSearchPage() {
         </div>
       </div>
 
+      {/* Multi-Source Transparency Audit Banner */}
+      <div className="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-bold text-slate-700 uppercase tracking-wider text-[11px]">
+            Sources Searched ({sourcesSearched.length}):
+          </span>
+          {sourcesSearched.map((src, idx) => (
+            <span key={idx} className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">
+              ✓ {src}
+            </span>
+          ))}
+        </div>
+
+        {sourcesUnavailable.length > 0 && (
+          <div className="pt-2 border-t border-slate-200/60 flex items-start space-x-2 text-slate-600">
+            <ShieldAlert className="h-4 w-4 text-amber-600 flex-shrink-0 mt-0.5" />
+            <div>
+              <span className="font-bold text-slate-800">
+                Restricted / Enterprise Platforms ({sourcesUnavailable.length}):
+              </span>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                {sourcesUnavailable.map(u => u.name).join(', ')} require enterprise partner API credentials. Unauthorized scraping is blocked per platform terms of service.
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Error state */}
       {error && (
         <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 flex items-center justify-between text-sm">
@@ -238,14 +396,13 @@ export default function JobSearchPage() {
         </div>
       )}
 
-      {/* Results Header */}
+      {/* Results Count Header */}
       <div className="flex items-center justify-between text-xs text-slate-500 font-medium px-1">
         <span>
-          Showing <strong className="text-slate-900">{filteredJobs.length}</strong> matching opportunities
-          {minScore > 0 ? ` (filtered by ≥${minScore}% match)` : ''}
+          Showing <strong className="text-slate-900">{filteredJobs.length}</strong> verified opportunities
         </span>
         <span className="text-emerald-700 font-semibold">
-          Multi-factor grounded algorithm
+          Deduplicated via SHA-256 with original URLs
         </span>
       </div>
 
@@ -262,33 +419,6 @@ export default function JobSearchPage() {
         </div>
       )}
 
-      {/* Empty State */}
-      {!loading && filteredJobs.length === 0 && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center space-y-4 shadow-sm">
-          <div className="h-12 w-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-            <Briefcase className="h-6 w-6" />
-          </div>
-          <div>
-            <h3 className="text-base font-bold text-slate-900">No opportunities found</h3>
-            <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-              Try broadening your keywords, resetting location to "Remote", or lowering the minimum match score.
-            </p>
-          </div>
-          <button
-            onClick={() => {
-              setQuery('');
-              setLocation('Remote');
-              setWorkArrangement('');
-              setMinScore(0);
-              handleSearch();
-            }}
-            className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition"
-          >
-            Reset Filters
-          </button>
-        </div>
-      )}
-
       {/* Job Cards List */}
       {!loading && filteredJobs.length > 0 && (
         <div className="space-y-4">
@@ -297,40 +427,62 @@ export default function JobSearchPage() {
             const score = job.score || 85;
             const isHighMatch = score >= 80;
             const isSaved = savedJobIds.has(jId);
+            const isApplied = appliedJobIds.has(jId);
             const isExpanded = expandedJobId === jId;
             const breakdown = job.score_breakdown || {};
 
             return (
               <div
                 key={jId}
-                className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm hover:border-slate-300 transition"
+                className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm hover:border-slate-300 transition space-y-4"
               >
                 {/* Header Row */}
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                   <div className="space-y-1 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-lg font-bold text-slate-900 hover:text-emerald-600 transition">
+                      <h2 className="text-lg font-bold text-slate-900">
                         {job.title}
                       </h2>
                       <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">
-                        {job.source || 'Authorized Feed'}
+                        {job.source}
                       </span>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 pt-1">
-                      <span className="flex items-center space-x-1 font-medium text-slate-700">
+                    {/* Metadata fields */}
+                    <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 pt-1">
+                      <span className="flex items-center space-x-1 font-semibold text-slate-800">
                         <Building className="h-3.5 w-3.5 text-slate-400" />
                         <span>{job.company}</span>
                       </span>
+
                       <span className="flex items-center space-x-1">
                         <MapPin className="h-3.5 w-3.5 text-slate-400" />
                         <span>{job.location || 'Remote'}</span>
                       </span>
+
                       {job.work_arrangement && (
-                        <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold">
+                        <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold text-[11px]">
                           {job.work_arrangement}
                         </span>
                       )}
+
+                      {/* Salary */}
+                      <span className="flex items-center space-x-1 font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                        <DollarSign className="h-3 w-3" />
+                        <span>{job.salary || 'Not disclosed'}</span>
+                      </span>
+
+                      {/* Experience */}
+                      <span className="flex items-center space-x-1 text-slate-500">
+                        <Briefcase className="h-3 w-3 text-slate-400" />
+                        <span>Exp: {job.experience_required || 'See listing'}</span>
+                      </span>
+
+                      {/* Posted & Verified dates */}
+                      <span className="text-[11px] text-slate-400 flex items-center space-x-1">
+                        <Calendar className="h-3 w-3" />
+                        <span>Posted: {job.posted_at || 'Recent'}</span>
+                      </span>
                     </div>
                   </div>
 
@@ -344,40 +496,60 @@ export default function JobSearchPage() {
                       <Sparkles className="h-4 w-4" />
                       <span>{score}% Match</span>
                     </div>
+                    <span className="block text-[10px] text-slate-400 mt-1">
+                      Verified: {job.last_verified?.substring(0, 10) || 'Today'}
+                    </span>
                   </div>
                 </div>
 
-                {/* Matched & Missing Skills Chips */}
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  {job.matched_skills && job.matched_skills.map((skill, sIdx) => (
-                    <span
-                      key={sIdx}
-                      className="px-2.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-medium text-xs border border-emerald-100 flex items-center space-x-1"
-                    >
-                      <span>✓</span>
-                      <span>{skill}</span>
-                    </span>
-                  ))}
-                  {job.missing_skills && job.missing_skills.map((skill, mIdx) => (
-                    <span
-                      key={mIdx}
-                      className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 font-normal text-xs border border-amber-100"
-                    >
-                      + {skill}
-                    </span>
-                  ))}
+                {/* Skills chips */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mr-1">Required:</span>
+                  {job.skills && job.skills.map((skill, sIdx) => {
+                    const isMatched = job.matched_skills && job.matched_skills.includes(skill);
+                    return (
+                      <span
+                        key={sIdx}
+                        className={`px-2.5 py-0.5 rounded-md text-xs font-medium border ${
+                          isMatched 
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200' 
+                            : 'bg-slate-100 text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        {isMatched ? '✓ ' : ''}{skill}
+                      </span>
+                    );
+                  })}
                 </div>
 
-                {/* Grounded Explanation Preview */}
+                {/* Multi-platform Cross-Posting Notice if present */}
+                {job.sources && job.sources.length > 1 && (
+                  <div className="text-xs bg-slate-50 p-2 rounded-lg border border-slate-200 text-slate-600 flex items-center space-x-2">
+                    <span className="font-semibold text-slate-800">Also verified on:</span>
+                    {job.sources.slice(1).map((s, sIdx) => (
+                      <a
+                        key={sIdx}
+                        href={s.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-emerald-700 underline font-medium hover:text-emerald-900"
+                      >
+                        {s.platform}
+                      </a>
+                    ))}
+                  </div>
+                )}
+
+                {/* Grounded Explanation */}
                 {job.explanation && (
-                  <p className="mt-3 text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-100 leading-relaxed italic">
+                  <p className="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-100 italic leading-relaxed">
                     "{job.explanation}"
                   </p>
                 )}
 
-                {/* Expandable 5-Factor Score Breakdown */}
+                {/* Expandable 5-Factor Score Diagnostics */}
                 {isExpanded && (
-                  <div className="mt-4 pt-4 border-t border-slate-100 space-y-3">
+                  <div className="pt-3 border-t border-slate-100 space-y-3">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center space-x-1.5">
                       <SlidersHorizontal className="h-3.5 w-3.5 text-emerald-600" />
                       <span>5-Factor Grounded Score Diagnostics</span>
@@ -407,39 +579,55 @@ export default function JobSearchPage() {
                   </div>
                 )}
 
-                {/* Bottom Action Toolbar */}
-                <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                {/* Bottom Action Bar */}
+                <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center space-x-2">
+                    {/* Save Button */}
                     <button
-                      onClick={() => handleSaveJob(job)}
-                      disabled={savingJobId === jId || isSaved}
+                      onClick={() => handleExplicitAction(job, 'saved')}
+                      disabled={actionJobId === `${jId}_saved` || isSaved}
                       className={`text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center space-x-1.5 transition ${
                         isSaved
-                          ? 'bg-slate-100 text-slate-500 cursor-default'
-                          : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+                          ? 'bg-purple-100 text-purple-700 cursor-default'
+                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                       }`}
                     >
                       <Bookmark className="h-3.5 w-3.5" />
-                      <span>{isSaved ? 'Saved in Pipeline' : 'Save Job'}</span>
+                      <span>{isSaved ? 'Saved in Bookmarks' : 'Save Job'}</span>
+                    </button>
+
+                    {/* Mark as Applied Button */}
+                    <button
+                      onClick={() => handleExplicitAction(job, 'applied')}
+                      disabled={actionJobId === `${jId}_applied` || isApplied}
+                      className={`text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center space-x-1.5 transition ${
+                        isApplied
+                          ? 'bg-emerald-100 text-emerald-800 cursor-default'
+                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                      }`}
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      <span>{isApplied ? 'Marked as Applied' : 'Mark as Applied'}</span>
                     </button>
 
                     <button
                       onClick={() => toggleExpand(jId)}
-                      className="text-xs font-medium text-slate-600 hover:text-slate-900 px-2 py-1.5 rounded flex items-center space-x-1"
+                      className="text-xs font-medium text-slate-500 hover:text-slate-800 px-2 py-1.5 rounded flex items-center space-x-1"
                     >
-                      <span>{isExpanded ? 'Hide Breakdown' : 'View Scoring Breakdown'}</span>
+                      <span>{isExpanded ? 'Hide Diagnostics' : 'Scoring Details'}</span>
                       {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                     </button>
                   </div>
 
+                  {/* Direct Link to Original Platform */}
                   {job.job_url && (
                     <a
                       href={job.job_url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-xs font-bold text-emerald-600 hover:text-emerald-700 flex items-center space-x-1 px-3 py-1.5 rounded-lg hover:bg-emerald-50 transition"
+                      className="text-xs font-bold text-emerald-600 hover:text-emerald-700 flex items-center space-x-1.5 px-3 py-1.5 rounded-lg hover:bg-emerald-50 transition"
                     >
-                      <span>Apply on {job.source || 'Portal'}</span>
+                      <span>Review & Apply on {job.source?.split(' ')[0] || 'Platform'}</span>
                       <ExternalLink className="h-3.5 w-3.5" />
                     </a>
                   )}

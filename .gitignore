@@ -42,3 +42,5 @@ resume.pdf
 *.log
 .DS_Store
 Thumbs.db
+.vscode/
+.idea/
