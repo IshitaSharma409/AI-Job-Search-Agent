@@ -96,7 +96,7 @@ export default function Dashboard({ onNavigate }) {
     }
   };
 
-  const candidateSkillsCount = profile?.skills?.length || 9;
+  const candidateSkillsCount = profile?.skills?.length || 0;
 
   return (
     <div className="space-y-8 pb-12">
@@ -131,28 +131,52 @@ export default function Dashboard({ onNavigate }) {
             <Sparkles className="h-3.5 w-3.5" />
             <span>Multi-Source Job Intelligence Active</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-            Welcome, {profile?.full_name || 'Ishita Sharma'}
-          </h1>
-          <p className="mt-2 text-slate-300 text-sm sm:text-base leading-relaxed">
-            {profile?.summary || 'AI Engineer & Data Scientist specializing in Machine Learning, Python, and Agentic Workflows.'}
-          </p>
+          
+          {profile?.has_profile ? (
+            <>
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+                Welcome, {profile.full_name || 'Candidate'}
+              </h1>
+              <p className="mt-2 text-slate-300 text-sm sm:text-base leading-relaxed">
+                {profile.summary || `Candidate profile active with ${candidateSkillsCount} canonical skills for grounded 5-factor job matching.`}
+              </p>
+            </>
+          ) : (
+            <>
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+                No candidate profile yet
+              </h1>
+              <p className="mt-2 text-slate-300 text-sm sm:text-base leading-relaxed">
+                Upload your resume in PDF or DOCX format to extract your candidate name, skills taxonomy, and activate personalized 5-factor job matching.
+              </p>
+            </>
+          )}
           
           {/* Quick Action Buttons */}
           <div className="mt-6 flex flex-wrap gap-3">
-            <button
-              onClick={() => onNavigate('jobs')}
-              className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-sm transition shadow-sm flex items-center space-x-2"
-            >
-              <Search className="h-4 w-4" />
-              <span>Search Across All Sources</span>
-            </button>
+            {profile?.has_profile ? (
+              <button
+                onClick={() => onNavigate('jobs')}
+                className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-sm transition shadow-sm flex items-center space-x-2"
+              >
+                <Search className="h-4 w-4" />
+                <span>Search Across All Sources</span>
+              </button>
+            ) : (
+              <button
+                onClick={() => onNavigate('resume')}
+                className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-sm transition shadow-sm flex items-center space-x-2"
+              >
+                <FileText className="h-4 w-4" />
+                <span>Upload Resume</span>
+              </button>
+            )}
             <button
               onClick={() => onNavigate('resume')}
               className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-medium text-sm transition border border-white/20 flex items-center space-x-2"
             >
               <FileText className="h-4 w-4" />
-              <span>Review Resume & Skills</span>
+              <span>{profile?.has_profile ? 'Review Resume & Skills' : 'Resume Management'}</span>
             </button>
             <button
               onClick={handleSyncDatabase}
@@ -461,11 +485,17 @@ export default function Dashboard({ onNavigate }) {
             </div>
 
             <div className="flex flex-wrap gap-1.5 pt-1">
-              {(profile?.skills || ['Python', 'SQL', 'FastAPI', 'Machine Learning', 'React']).map((sk, idx) => (
-                <span key={idx} className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-medium">
-                  {sk}
-                </span>
-              ))}
+              {profile?.skills && profile.skills.length > 0 ? (
+                profile.skills.map((sk, idx) => (
+                  <span key={idx} className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-medium">
+                    {sk}
+                  </span>
+                ))
+              ) : (
+                <p className="text-xs text-slate-500 italic py-2">
+                  No canonical skills indexed yet. Upload a resume to automatically extract your skills taxonomy.
+                </p>
+              )}
             </div>
 
             <button

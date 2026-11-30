@@ -37,6 +37,7 @@ class MultiSourceJobAggregator:
 
     def __init__(self, db_path: Optional[str] = None):
         self.db_path = Path(db_path or settings.SQLITE_DATABASE_PATH)
+        self._cached_jobs: Dict[str, Dict[str, Any]] = {}
 
     def search(
         self,
@@ -140,8 +141,9 @@ class MultiSourceJobAggregator:
         # New unique job entry
         skills = raw_job.get("skills") or extract_skills_from_text(f"{title} {raw_job.get('description', '')}")
 
-        jobs_map[content_hash] = {
-            "id": raw_job.get("id") or f"job_{content_hash[:12]}",
+        job_id = raw_job.get("id") or f"job_{content_hash[:12]}"
+        job_record = {
+            "id": job_id,
             "title": title,
             "company": company,
             "location": location,
@@ -159,6 +161,65 @@ class MultiSourceJobAggregator:
             "content_hash": content_hash,
             "score": raw_job.get("score") or 85,
         }
+        jobs_map[content_hash] = job_record
+        self._cached_jobs[job_id] = job_record
+        self._cached_jobs[content_hash] = job_record
+
+    def get_job_by_id(self, job_id: str) -> Optional[Dict[str, Any]]:
+        """Retrieve a genuine job listing by its ID from memory cache or local database."""
+        # 1. Check in-memory discovered cache
+        if job_id in self._cached_jobs:
+            return dict(self._cached_jobs[job_id])
+
+        clean_id = job_id.replace("vault_", "").replace("existing_", "")
+        if clean_id in self._cached_jobs:
+            return dict(self._cached_jobs[clean_id])
+
+        # 2. Check local vault in SQLite
+        if self.db_path.exists():
+            try:
+                uri = f"file:{self.db_path.resolve()}?mode=ro"
+                with sqlite3.connect(uri, uri=True, timeout=5.0) as con:
+                    row = con.execute(
+                        "SELECT job_id, title, company, url, match_score, saved_at FROM saved_jobs WHERE job_id = ? OR job_id = ? LIMIT 1",
+                        (clean_id, job_id),
+                    ).fetchone()
+                    if not row:
+                        row = con.execute(
+                            "SELECT job_id, title, company, link, match_score, saved_at FROM jobs WHERE job_id = ? OR job_id = ? LIMIT 1",
+                            (clean_id, job_id),
+                        ).fetchone()
+                    if row:
+                        title = clean_text(row[1])
+                        company = clean_text(row[2])
+                        url = row[3] or ""
+                        match_score = row[4] or 85
+                        saved_at = row[5] or utcnow_str()
+                        job_record = {
+                            "id": job_id,
+                            "title": title,
+                            "company": company,
+                            "location": "India / Remote",
+                            "work_arrangement": "Remote",
+                            "employment_type": "Full-time",
+                            "salary": "Not disclosed",
+                            "experience_required": "1+ years",
+                            "skills": extract_skills_from_text(f"{title} {company}"),
+                            "posted_at": saved_at,
+                            "source": "Local Verified Database (job_agent.db)",
+                            "sources": [{"platform": "Local Verified Database (job_agent.db)", "url": url}],
+                            "job_url": url,
+                            "last_verified": saved_at,
+                            "description": f"Verified opportunity for {title} at {company} preserved in local application database.",
+                            "content_hash": compute_content_hash(title, company, "India / Remote"),
+                            "score": match_score,
+                        }
+                        self._cached_jobs[job_id] = job_record
+                        return dict(job_record)
+            except Exception as exc:
+                logger.warning(f"Error querying SQLite for job {job_id}: {exc}")
+
+        return None
 
     def _fetch_from_local_vault(self, query: str, limit: int, jobs_map: Dict[str, Any]):
         """Retrieve verified historical listings from local job_agent.db."""

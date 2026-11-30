@@ -2,18 +2,26 @@ import React, { useState, useEffect } from 'react';
 import { 
   Search, MapPin, Briefcase, Filter, Sparkles, Building, ExternalLink, 
   Bookmark, CheckCircle2, AlertCircle, RefreshCw, ChevronDown, ChevronUp,
-  Layers, SlidersHorizontal, ShieldAlert, Check, Send, Calendar, DollarSign
+  Layers, SlidersHorizontal, ShieldAlert, Check, Send, Calendar, DollarSign,
+  User, ArrowRight
 } from 'lucide-react';
 import { 
   searchJobs, getSourcePlatforms, syncExistingJobs, 
-  createApplication, getApplications 
+  createApplication, getApplications, getActiveResume, 
+  listResumes, selectActiveResume 
 } from '../services/api';
 
-export default function JobSearchPage() {
+export default function JobSearchPage({ onNavigate }) {
   const [query, setQuery] = useState('');
   const [location, setLocation] = useState('Remote');
   const [workArrangement, setWorkArrangement] = useState('');
   const [minScore, setMinScore] = useState(0);
+
+  // Resume context & dynamic candidate profile
+  const [resumesList, setResumesList] = useState([]);
+  const [activeResumeId, setActiveResumeId] = useState(null);
+  const [candidateProfileInfo, setCandidateProfileInfo] = useState(null);
+  const [switchingResume, setSwitchingResume] = useState(false);
 
   // Platform sources selection
   const [platformCatalog, setPlatformCatalog] = useState([]);
@@ -37,10 +45,58 @@ export default function JobSearchPage() {
   const [actionJobId, setActionJobId] = useState(null);
 
   useEffect(() => {
-    loadSourcePlatforms();
-    loadApplicationState();
-    handleSearch();
+    const init = async () => {
+      await loadSourcePlatforms();
+      await loadApplicationState();
+      const currentActiveId = await loadResumeContext();
+      await handleSearch(null, currentActiveId);
+    };
+    init();
   }, []);
+
+  const loadResumeContext = async () => {
+    try {
+      const list = await listResumes().catch(() => []);
+      setResumesList(Array.isArray(list) ? list : []);
+      const activeData = await getActiveResume().catch(() => null);
+      if (activeData?.has_active && activeData?.resume) {
+        const res = activeData.resume;
+        setActiveResumeId(res.id);
+        setCandidateProfileInfo({
+          id: res.id,
+          name: res.candidate_name || 'Candidate',
+          skillsCount: res.skills_count || 0,
+          filename: res.filename || 'resume',
+        });
+        return res.id;
+      }
+    } catch (err) {
+      console.error('Error loading resume context:', err);
+    }
+    return null;
+  };
+
+  const handleSwitchResume = async (resumeId) => {
+    setSwitchingResume(true);
+    setActiveResumeId(resumeId);
+    try {
+      await selectActiveResume(resumeId);
+      const selected = resumesList.find(r => r.id === resumeId);
+      if (selected) {
+        setCandidateProfileInfo({
+          id: selected.id,
+          name: selected.candidate_name || 'Candidate',
+          skillsCount: selected.skills_count || 0,
+          filename: selected.filename || 'resume',
+        });
+      }
+      await handleSearch(null, resumeId);
+    } catch (err) {
+      console.error('Error switching active resume:', err);
+    } finally {
+      setSwitchingResume(false);
+    }
+  };
 
   const loadSourcePlatforms = async () => {
     try {
@@ -83,7 +139,7 @@ export default function JobSearchPage() {
     setSelectedSourceIds(new Set());
   };
 
-  const handleSearch = async (e) => {
+  const handleSearch = async (e, resumeIdOverride) => {
     if (e) e.preventDefault();
     setLoading(true);
     setError(null);
@@ -93,11 +149,14 @@ export default function JobSearchPage() {
         ? Array.from(selectedSourceIds) 
         : null;
 
+      const resumeToUse = resumeIdOverride !== undefined ? resumeIdOverride : activeResumeId;
+
       const data = await searchJobs({
         query: query,
         location: location,
         work_arrangement: workArrangement || null,
         sources: sourcesPayload,
+        resume_id: resumeToUse,
         limit: 50,
       });
 
@@ -105,6 +164,14 @@ export default function JobSearchPage() {
       setTotalResults(data.total_results || 0);
       setSourcesSearched(data.sources_searched || []);
       setSourcesUnavailable(data.sources_unavailable || []);
+
+      if (data.candidate_name && candidateProfileInfo) {
+        setCandidateProfileInfo(prev => ({
+          ...prev,
+          name: data.candidate_name,
+          skillsCount: data.candidate_skills_count !== undefined ? data.candidate_skills_count : (prev?.skillsCount || 0),
+        }));
+      }
     } catch (err) {
       setError(err.message || 'Error occurred while querying job feeds.');
     } finally {
@@ -188,6 +255,69 @@ export default function JobSearchPage() {
             <span>{syncNotice}</span>
           </div>
           <button onClick={() => setSyncNotice(null)} className="hover:underline font-bold">✕</button>
+        </div>
+      )}
+
+      {/* Active Candidate Match Profile Bar */}
+      {candidateProfileInfo ? (
+        <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-950 via-slate-900 to-slate-900 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm border border-emerald-500/30">
+          <div className="flex items-center space-x-3.5">
+            <div className="h-10 w-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center flex-shrink-0 border border-emerald-500/30">
+              <Sparkles className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex items-center space-x-2">
+                <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider">Matching Against Active Profile:</span>
+                <span className="text-sm font-extrabold text-white">{candidateProfileInfo.name}</span>
+              </div>
+              <p className="text-xs text-slate-300 mt-0.5">
+                Using <strong className="text-emerald-300 font-semibold">{candidateProfileInfo.skillsCount} canonical skills</strong> extracted from <em>{candidateProfileInfo.filename}</em> for grounded 5-factor scoring.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center space-x-2 text-xs flex-shrink-0 self-end sm:self-auto">
+            {resumesList.length > 1 && (
+              <div className="flex items-center space-x-1.5 bg-slate-800/80 px-3 py-1.5 rounded-xl border border-slate-700">
+                <span className="text-slate-400 text-xs">Switch:</span>
+                <select
+                  value={activeResumeId || ''}
+                  onChange={(e) => handleSwitchResume(e.target.value)}
+                  disabled={switchingResume}
+                  className="bg-transparent text-white text-xs font-semibold focus:outline-none cursor-pointer"
+                >
+                  {resumesList.map((r) => (
+                    <option key={r.id} value={r.id} className="bg-slate-900 text-white">
+                      {r.candidate_name || 'Candidate'} ({r.filename})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {onNavigate && (
+              <button
+                onClick={() => onNavigate('resume')}
+                className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs font-semibold transition border border-white/10"
+              >
+                Manage Resumes
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="p-4 rounded-2xl bg-slate-100 border border-slate-200 text-slate-700 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
+          <div className="flex items-center space-x-2.5">
+            <AlertCircle className="h-4 w-4 text-slate-500 flex-shrink-0" />
+            <span>No candidate profile active. Showing general job discovery without personalized 5-factor scoring.</span>
+          </div>
+          {onNavigate && (
+            <button
+              onClick={() => onNavigate('resume')}
+              className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition flex-shrink-0"
+            >
+              Upload Resume
+            </button>
+          )}
         </div>
       )}
 

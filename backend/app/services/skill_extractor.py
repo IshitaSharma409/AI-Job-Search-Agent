@@ -36,6 +36,14 @@ SKILL_ALIASES: Dict[str, List[str]] = {
     "LangGraph": ["langgraph"],
     "ChromaDB": ["chromadb", "chroma db"],
     "Sentence Transformers": ["sentence-transformers", "sentence transformers"],
+    "Excel": ["excel", "ms excel", "microsoft excel"],
+    "Power BI": ["power bi", "powerbi"],
+    "Tableau": ["tableau"],
+    "Matplotlib": ["matplotlib"],
+    "Seaborn": ["seaborn"],
+    "Statistics": ["statistics", "statistical analysis", "statistical"],
+    "Data Cleaning": ["data cleaning", "data preprocessing"],
+    "Exploratory Data Analysis": ["exploratory data analysis", "eda"],
 }
 
 SKILL_SEARCH_GROUPS = [

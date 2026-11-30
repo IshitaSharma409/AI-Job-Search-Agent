@@ -62,8 +62,8 @@ export default function App() {
       {/* Main Container */}
       <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 w-full">
         {activeTab === 'dashboard' && <Dashboard onNavigate={setActiveTab} />}
-        {activeTab === 'resume' && <ResumePage />}
-        {activeTab === 'jobs' && <JobSearchPage />}
+        {activeTab === 'resume' && <ResumePage onNavigate={setActiveTab} />}
+        {activeTab === 'jobs' && <JobSearchPage onNavigate={setActiveTab} />}
         {activeTab === 'applications' && <ApplicationsPage onNavigate={setActiveTab} />}
       </main>
 

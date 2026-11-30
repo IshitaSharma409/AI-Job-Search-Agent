@@ -69,6 +69,21 @@ export const listResumes = async () => {
   return response.data;
 };
 
+export const getActiveResume = async () => {
+  const response = await apiClient.get('/resumes/active');
+  return response.data;
+};
+
+export const selectActiveResume = async (resumeId) => {
+  const response = await apiClient.post(`/resumes/${resumeId}/select`);
+  return response.data;
+};
+
+export const deleteResume = async (resumeId) => {
+  const response = await apiClient.delete(`/resumes/${resumeId}`);
+  return response.data;
+};
+
 // Multi-Source Platform Metadata & Job Search Endpoints
 export const getSourcePlatforms = async () => {
   const response = await apiClient.get('/jobs/sources');
@@ -82,6 +97,7 @@ export const searchJobs = async (params = {}) => {
     work_arrangement: params.work_arrangement || null,
     limit: params.limit || 50,
     sources: params.sources && params.sources.length > 0 ? params.sources : null,
+    resume_id: params.resume_id || null,
   };
   const response = await apiClient.post('/jobs/search', payload);
   return response.data;

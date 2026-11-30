@@ -1,6 +1,6 @@
 """Multi-factor job matching and grounded explanation engine."""
 
-from typing import List, Dict, Any, Tuple
+from typing import List, Dict, Any, Tuple, Optional
 from backend.app.services.skill_extractor import extract_skills_from_text
 
 
@@ -8,26 +8,31 @@ def calculate_match_breakdown(
     job: Dict[str, Any],
     candidate_skills: List[str],
     user_experience_years: int = 1,
-    preferred_work_arrangement: str = "Any",
+    preferred_work_arrangement: Optional[str] = "Any",
 ) -> Tuple[int, Dict[str, int], List[str], List[str], str]:
     """Calculate multi-factor match score and generate a grounded explanation."""
     job_text = f"{job.get('title', '')} {job.get('company', '')} {job.get('description', '')}".lower()
     
     # 1. Required and Preferred Skills score (35% weight)
-    candidate_skill_set = {s.lower() for s in candidate_skills}
+    candidate_skill_set = {str(s).lower() for s in (candidate_skills or []) if s}
     job_skills = job.get("skills") or extract_skills_from_text(job_text)
-    
-    matched_skills = [s for s in candidate_skills if s.lower() in job_text or s in job_skills]
-    missing_skills = [s for s in job_skills if s.lower() not in candidate_skill_set]
-    
-    if candidate_skills:
-        skills_score = round(min(100, (len(matched_skills) / max(len(candidate_skills), 1)) * 100))
+    clean_job_skills = [str(s) for s in (job_skills or []) if s]
+    job_skill_set = {s.lower() for s in clean_job_skills}
+
+    matched_job_skills = [s for s in clean_job_skills if s.lower() in candidate_skill_set]
+    missing_skills = [s for s in clean_job_skills if s.lower() not in candidate_skill_set]
+    matched_skills = [s for s in (candidate_skills or []) if s and (str(s).lower() in job_text or str(s).lower() in job_skill_set)]
+
+    if clean_job_skills:
+        skills_score = round((len(matched_job_skills) / max(len(clean_job_skills), 1)) * 100)
+    elif candidate_skills:
+        skills_score = min(100, max(50, len(matched_skills) * 15))
     else:
         skills_score = 50
 
     # 2. Semantic Similarity approximation / embedding score (30% weight)
-    title_words = set(job.get("title", "").lower().split())
-    candidate_keywords = {w for s in candidate_skills for w in s.lower().split()}
+    title_words = set(str(job.get("title") or "").lower().split())
+    candidate_keywords = {w for s in (candidate_skills or []) if s for w in str(s).lower().split()}
     overlap = len(title_words.intersection(candidate_keywords))
     semantic_score = min(100, max(45, 60 + overlap * 12))
 
@@ -43,11 +48,15 @@ def calculate_match_breakdown(
 
     # 5. Location & Preferences score (10% weight)
     preference_score = 85
-    job_arr = str(job.get("work_arrangement", "")).lower()
-    if preferred_work_arrangement.lower() == "remote" and "remote" in job_arr:
+    pref_str = str(preferred_work_arrangement or "Any").strip().lower()
+    job_arr = str(job.get("work_arrangement") or "").strip().lower()
+
+    if pref_str == "remote" and "remote" in job_arr:
         preference_score = 100
-    elif preferred_work_arrangement.lower() in ("any", "not specified"):
+    elif pref_str in ("any", "not specified", ""):
         preference_score = 90
+    elif pref_str and pref_str in job_arr:
+        preference_score = 95
 
     # Overall weighted score
     overall_score = round(
