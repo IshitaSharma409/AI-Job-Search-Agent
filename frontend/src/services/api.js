@@ -118,6 +118,11 @@ export const getJobDetail = async (jobId) => {
   return response.data;
 };
 
+export const getExternalJobLinks = async (params = {}) => {
+  const response = await apiClient.get('/jobs/external-links', { params });
+  return response.data;
+};
+
 // Real Application & Interview Tracking Endpoints
 export const getApplications = async (statusFilter = null) => {
   const params = statusFilter ? { status_filter: statusFilter } : {};

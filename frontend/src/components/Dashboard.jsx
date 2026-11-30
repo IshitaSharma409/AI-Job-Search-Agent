@@ -2,16 +2,19 @@ import React, { useState, useEffect } from 'react';
 import { 
   Briefcase, Search, FileText, CheckCircle2, Sparkles, 
   Bookmark, Layers, RefreshCw, ExternalLink, ArrowRight, ShieldCheck,
-  Building, MapPin, AlertCircle, Award, Calendar, Send
+  Building, MapPin, AlertCircle, Award, Calendar, Send, Globe
 } from 'lucide-react';
 import { 
   getProfile, getApplications, getApplicationStats, searchJobs, 
-  syncExistingJobs, createApplication 
+  syncExistingJobs, createApplication, getActiveResume 
 } from '../services/api';
+import ExternalPlatformSearchCard from './ExternalPlatformSearchCard';
 
 export default function Dashboard({ onNavigate }) {
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState(null);
+  const [activeResume, setActiveResume] = useState(null);
+  const [selectedSourceTab, setSelectedSourceTab] = useState('all'); // 'all' | 'linkedin' | 'naukri' | 'indeed' | 'glassdoor'
   const [appStats, setAppStats] = useState({ total: 0, saved: 0, applied: 0, interviewing: 0, offered: 0, rejected: 0 });
   const [applications, setApplications] = useState([]);
   const [recommendedJobs, setRecommendedJobs] = useState([]);
@@ -27,9 +30,14 @@ export default function Dashboard({ onNavigate }) {
   const loadDashboardData = async () => {
     setLoading(true);
     try {
-      // 1. Fetch Profile
+      // 1. Fetch Profile and Active Resume
       const profData = await getProfile().catch(() => null);
       if (profData) setProfile(profData);
+
+      const activeResData = await getActiveResume().catch(() => null);
+      if (activeResData?.has_active && activeResData?.resume) {
+        setActiveResume(activeResData.resume);
+      }
 
       // 2. Fetch Real Application Stats & History (Strictly 0 if user hasn't applied)
       const stats = await getApplicationStats().catch(() => ({ total: 0, saved: 0, applied: 0, interviewing: 0 }));
@@ -266,150 +274,232 @@ export default function Dashboard({ onNavigate }) {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* Left Column: Real Job Recommendations (2 cols) */}
         <div className="lg:col-span-2 space-y-4">
-          <div className="flex items-center justify-between">
+          {/* Source Tabs Header & Navigation */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-200">
             <div>
               <h2 className="text-lg font-bold text-slate-900 flex items-center space-x-2">
                 <Sparkles className="h-5 w-5 text-emerald-600" />
-                <span>Real Opportunities From Connected Sources</span>
+                <span>Job Opportunities & Source Tabs</span>
               </h2>
-              <p className="text-xs text-slate-500">Live feeds from Himalayas, Remotive, Jobicy, Company ATS & Local Vault</p>
+              <p className="text-xs text-slate-500">
+                Explore verified vacancies scored inside the app, or launch pre-filled searches on LinkedIn, Naukri, Indeed, and Glassdoor.
+              </p>
             </div>
             <button
               onClick={() => onNavigate('jobs')}
-              className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 flex items-center space-x-1"
+              className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 flex items-center space-x-1 self-start sm:self-auto"
             >
-              <span>View all sources</span>
+              <span>View All Sources</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
 
-          {loading ? (
-            <div className="bg-white rounded-xl border border-slate-200 p-8 text-center">
-              <RefreshCw className="h-6 w-6 text-emerald-600 animate-spin mx-auto mb-2" />
-              <p className="text-sm text-slate-600">Retrieving real vacancies from connected platforms...</p>
-            </div>
-          ) : recommendedJobs.length === 0 ? (
-            <div className="bg-white rounded-xl border border-slate-200 p-8 text-center">
-              <p className="text-sm text-slate-600">No jobs indexed yet. Click below to synchronize verified vault.</p>
-              <button
-                onClick={handleSyncDatabase}
-                className="mt-3 px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold"
-              >
-                Sync 218 Saved Jobs
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {recommendedJobs.slice(0, 5).map((job, idx) => {
-                const jId = job.id || job.job_id || `job_${idx}`;
-                const score = job.score || 85;
-                const isSaved = applications.some(a => a.job_id === jId && a.status === 'saved');
-                const isApplied = applications.some(a => a.job_id === jId && a.status === 'applied');
+          {/* Job Source Tabs Bar */}
+          <div className="flex items-center space-x-2 overflow-x-auto pb-1 scrollbar-none">
+            <button
+              onClick={() => setSelectedSourceTab('all')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-2 whitespace-nowrap ${
+                selectedSourceTab === 'all'
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+              }`}
+            >
+              <span>All Jobs</span>
+              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                selectedSourceTab === 'all' ? 'bg-slate-700 text-emerald-300' : 'bg-slate-100 text-slate-600'
+              }`}>
+                {recommendedJobs.length}
+              </span>
+            </button>
 
-                return (
-                  <div
-                    key={jId}
-                    className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm hover:border-slate-300 transition space-y-3"
+            <button
+              onClick={() => setSelectedSourceTab('linkedin')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 whitespace-nowrap ${
+                selectedSourceTab === 'linkedin'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+              }`}
+            >
+              <span className="h-2 w-2 rounded-full bg-blue-400"></span>
+              <span>LinkedIn</span>
+            </button>
+
+            <button
+              onClick={() => setSelectedSourceTab('naukri')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 whitespace-nowrap ${
+                selectedSourceTab === 'naukri'
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+              }`}
+            >
+              <span className="h-2 w-2 rounded-full bg-indigo-400"></span>
+              <span>Naukri</span>
+            </button>
+
+            <button
+              onClick={() => setSelectedSourceTab('indeed')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 whitespace-nowrap ${
+                selectedSourceTab === 'indeed'
+                  ? 'bg-sky-600 text-white shadow-xs'
+                  : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+              }`}
+            >
+              <span className="h-2 w-2 rounded-full bg-sky-400"></span>
+              <span>Indeed</span>
+            </button>
+
+            <button
+              onClick={() => setSelectedSourceTab('glassdoor')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 whitespace-nowrap ${
+                selectedSourceTab === 'glassdoor'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+              }`}
+            >
+              <span className="h-2 w-2 rounded-full bg-emerald-400"></span>
+              <span>Glassdoor</span>
+            </button>
+          </div>
+
+          {/* Conditional View: All Jobs vs External Platform Search Tab */}
+          {selectedSourceTab === 'all' ? (
+            <>
+              {loading ? (
+                <div className="bg-white rounded-xl border border-slate-200 p-8 text-center">
+                  <RefreshCw className="h-6 w-6 text-emerald-600 animate-spin mx-auto mb-2" />
+                  <p className="text-sm text-slate-600">Retrieving real vacancies from connected platforms...</p>
+                </div>
+              ) : recommendedJobs.length === 0 ? (
+                <div className="bg-white rounded-xl border border-slate-200 p-8 text-center">
+                  <p className="text-sm text-slate-600">No jobs indexed yet. Click below to synchronize verified vault.</p>
+                  <button
+                    onClick={handleSyncDatabase}
+                    className="mt-3 px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold"
                   >
-                    <div className="flex items-start justify-between">
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-base font-bold text-slate-900">{job.title}</h3>
-                          <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">
-                            {job.source || 'Verified Source'}
-                          </span>
+                    Sync 218 Saved Jobs
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {recommendedJobs.slice(0, 5).map((job, idx) => {
+                    const jId = job.id || job.job_id || `job_${idx}`;
+                    const score = job.score || 85;
+                    const isSaved = applications.some(a => a.job_id === jId && a.status === 'saved');
+                    const isApplied = applications.some(a => a.job_id === jId && a.status === 'applied');
+
+                    return (
+                      <div
+                        key={jId}
+                        className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm hover:border-slate-300 transition space-y-3"
+                      >
+                        <div className="flex items-start justify-between">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="text-base font-bold text-slate-900">{job.title}</h3>
+                              <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">
+                                {job.source || 'Verified Source'}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 pt-0.5">
+                              <span className="flex items-center space-x-1 font-medium text-slate-700">
+                                <Building className="h-3.5 w-3.5 text-slate-400" />
+                                <span>{job.company}</span>
+                              </span>
+                              <span className="flex items-center space-x-1">
+                                <MapPin className="h-3.5 w-3.5 text-slate-400" />
+                                <span>{job.location || 'Remote'}</span>
+                              </span>
+                              {job.salary && job.salary !== 'Not disclosed' && (
+                                <span className="font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                                  {job.salary}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Score Badge */}
+                          <div className="text-right flex-shrink-0 ml-4">
+                            <div className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg font-bold text-sm bg-emerald-100 text-emerald-800 border border-emerald-200">
+                              <Sparkles className="h-3.5 w-3.5" />
+                              <span>{score}% Fit</span>
+                            </div>
+                          </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 pt-0.5">
-                          <span className="flex items-center space-x-1 font-medium text-slate-700">
-                            <Building className="h-3.5 w-3.5 text-slate-400" />
-                            <span>{job.company}</span>
-                          </span>
-                          <span className="flex items-center space-x-1">
-                            <MapPin className="h-3.5 w-3.5 text-slate-400" />
-                            <span>{job.location || 'Remote'}</span>
-                          </span>
-                          {job.salary && job.salary !== 'Not disclosed' && (
-                            <span className="font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
-                              {job.salary}
-                            </span>
+                        {/* Matched Skills */}
+                        {job.matched_skills && job.matched_skills.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                            <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mr-1">Matched:</span>
+                            {job.matched_skills.slice(0, 4).map((skill, sIdx) => (
+                              <span
+                                key={sIdx}
+                                className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-medium text-xs border border-emerald-100"
+                              >
+                                ✓ {skill}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Action Bar */}
+                        <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center space-x-2">
+                            {/* Bookmark / Save */}
+                            <button
+                              onClick={() => handleExplicitAction(job, 'saved')}
+                              disabled={actionJobId === `${jId}_saved` || isSaved}
+                              className={`text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center space-x-1.5 transition ${
+                                isSaved
+                                  ? 'bg-purple-100 text-purple-700 cursor-default'
+                                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                              }`}
+                            >
+                              <Bookmark className="h-3.5 w-3.5" />
+                              <span>{isSaved ? 'Saved in Bookmarks' : 'Save Job'}</span>
+                            </button>
+
+                            {/* Mark as Applied */}
+                            <button
+                              onClick={() => handleExplicitAction(job, 'applied')}
+                              disabled={actionJobId === `${jId}_applied` || isApplied}
+                              className={`text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center space-x-1.5 transition ${
+                                isApplied
+                                  ? 'bg-emerald-100 text-emerald-800 cursor-default'
+                                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                              }`}
+                            >
+                              <Send className="h-3.5 w-3.5" />
+                              <span>{isApplied ? 'Marked as Applied' : 'Mark as Applied'}</span>
+                            </button>
+                          </div>
+
+                          {/* Direct Original Link */}
+                          {job.job_url && (
+                            <a
+                              href={job.job_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs font-bold text-emerald-600 hover:text-emerald-700 flex items-center space-x-1 px-2 py-1 rounded hover:bg-emerald-50 transition"
+                            >
+                              <span>Apply on {job.source?.split(' ')[0] || 'Original Platform'}</span>
+                              <ExternalLink className="h-3.5 w-3.5" />
+                            </a>
                           )}
                         </div>
                       </div>
-
-                      {/* Score Badge */}
-                      <div className="text-right flex-shrink-0 ml-4">
-                        <div className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg font-bold text-sm bg-emerald-100 text-emerald-800 border border-emerald-200">
-                          <Sparkles className="h-3.5 w-3.5" />
-                          <span>{score}% Fit</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Matched Skills */}
-                    {job.matched_skills && job.matched_skills.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                        <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mr-1">Matched:</span>
-                        {job.matched_skills.slice(0, 4).map((skill, sIdx) => (
-                          <span
-                            key={sIdx}
-                            className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-medium text-xs border border-emerald-100"
-                          >
-                            ✓ {skill}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Action Bar */}
-                    <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center space-x-2">
-                        {/* Bookmark / Save */}
-                        <button
-                          onClick={() => handleExplicitAction(job, 'saved')}
-                          disabled={actionJobId === `${jId}_saved` || isSaved}
-                          className={`text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center space-x-1.5 transition ${
-                            isSaved
-                              ? 'bg-purple-100 text-purple-700 cursor-default'
-                              : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                          }`}
-                        >
-                          <Bookmark className="h-3.5 w-3.5" />
-                          <span>{isSaved ? 'Saved in Bookmarks' : 'Save Job'}</span>
-                        </button>
-
-                        {/* Mark as Applied */}
-                        <button
-                          onClick={() => handleExplicitAction(job, 'applied')}
-                          disabled={actionJobId === `${jId}_applied` || isApplied}
-                          className={`text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center space-x-1.5 transition ${
-                            isApplied
-                              ? 'bg-emerald-100 text-emerald-800 cursor-default'
-                              : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                          }`}
-                        >
-                          <Send className="h-3.5 w-3.5" />
-                          <span>{isApplied ? 'Marked as Applied' : 'Mark as Applied'}</span>
-                        </button>
-                      </div>
-
-                      {/* Direct Original Link */}
-                      {job.job_url && (
-                        <a
-                          href={job.job_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-xs font-bold text-emerald-600 hover:text-emerald-700 flex items-center space-x-1 px-2 py-1 rounded hover:bg-emerald-50 transition"
-                        >
-                          <span>Apply on {job.source?.split(' ')[0] || 'Original Platform'}</span>
-                          <ExternalLink className="h-3.5 w-3.5" />
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          ) : (
+            <ExternalPlatformSearchCard
+              platformId={selectedSourceTab}
+              profile={profile}
+              activeResume={activeResume}
+              onNavigate={onNavigate}
+            />
           )}
         </div>
 

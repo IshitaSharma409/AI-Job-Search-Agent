@@ -14,6 +14,7 @@ from backend.app.job_sources.multi_source_aggregator import MultiSourceJobAggreg
 from backend.app.job_sources.sources_registry import list_source_platforms, PLATFORM_CATALOG
 from backend.app.services.job_matcher import calculate_match_breakdown
 from backend.app.services.resume_store import resume_store
+from backend.app.services.external_job_links import generate_all_external_search_links
 
 router = APIRouter(prefix="/jobs", tags=["Jobs"])
 aggregator = MultiSourceJobAggregator()
@@ -223,3 +224,25 @@ async def get_job_detail(job_id: str) -> Dict[str, Any]:
         "explanation": explanation,
         "description": job.get("description") or f"Opportunity for {job['title']} at {job['company']}.",
     }
+
+
+@router.get("/external-links", summary="Generate platform-specific search links derived from resume profile")
+async def get_external_job_links(
+    resume_id: Optional[str] = Query(default=None, description="Target resume ID or active if omitted"),
+    location: Optional[str] = Query(default=None, description="Optional location override"),
+    role: Optional[str] = Query(default=None, description="Optional role/title override"),
+) -> Dict[str, Any]:
+    """Build pre-filled job search URLs for LinkedIn, Naukri, Indeed, and Glassdoor derived from resume profile."""
+    profile = None
+    if resume_id:
+        res = resume_store.get_resume(resume_id)
+        if res:
+            profile = res.get("profile")
+    if not profile:
+        profile = resume_store.get_active_profile()
+
+    return generate_all_external_search_links(
+        profile=profile,
+        override_role=role,
+        override_location=location,
+    )

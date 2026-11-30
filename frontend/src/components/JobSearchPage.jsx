@@ -8,8 +8,9 @@ import {
 import { 
   searchJobs, getSourcePlatforms, syncExistingJobs, 
   createApplication, getApplications, getActiveResume, 
-  listResumes, selectActiveResume 
+  listResumes, selectActiveResume, getProfile 
 } from '../services/api';
+import ExternalPlatformSearchCard from './ExternalPlatformSearchCard';
 
 export default function JobSearchPage({ onNavigate }) {
   const [query, setQuery] = useState('');
@@ -17,9 +18,13 @@ export default function JobSearchPage({ onNavigate }) {
   const [workArrangement, setWorkArrangement] = useState('');
   const [minScore, setMinScore] = useState(0);
 
+  // Source tab state: 'all' | 'linkedin' | 'naukri' | 'indeed' | 'glassdoor'
+  const [activeSourceTab, setActiveSourceTab] = useState('all');
+
   // Resume context & dynamic candidate profile
   const [resumesList, setResumesList] = useState([]);
   const [activeResumeId, setActiveResumeId] = useState(null);
+  const [activeProfile, setActiveProfile] = useState(null);
   const [candidateProfileInfo, setCandidateProfileInfo] = useState(null);
   const [switchingResume, setSwitchingResume] = useState(false);
 
@@ -58,6 +63,10 @@ export default function JobSearchPage({ onNavigate }) {
     try {
       const list = await listResumes().catch(() => []);
       setResumesList(Array.isArray(list) ? list : []);
+
+      const prof = await getProfile().catch(() => null);
+      if (prof) setActiveProfile(prof);
+
       const activeData = await getActiveResume().catch(() => null);
       if (activeData?.has_active && activeData?.resume) {
         const res = activeData.resume;
@@ -81,6 +90,8 @@ export default function JobSearchPage({ onNavigate }) {
     setActiveResumeId(resumeId);
     try {
       await selectActiveResume(resumeId);
+      const prof = await getProfile().catch(() => null);
+      if (prof) setActiveProfile(prof);
       const selected = resumesList.find(r => r.id === resumeId);
       if (selected) {
         setCandidateProfileInfo({
@@ -321,7 +332,77 @@ export default function JobSearchPage({ onNavigate }) {
         </div>
       )}
 
-      {/* Main Search Panel */}
+      {/* Source Navigation Tabs */}
+      <div className="flex items-center space-x-2 overflow-x-auto pb-1 scrollbar-none pt-2">
+        <button
+          onClick={() => setActiveSourceTab('all')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-2 whitespace-nowrap ${
+            activeSourceTab === 'all'
+              ? 'bg-slate-900 text-white shadow-xs'
+              : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+          }`}
+        >
+          <span>All Jobs</span>
+          <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+            activeSourceTab === 'all' ? 'bg-slate-700 text-emerald-300' : 'bg-slate-100 text-slate-600'
+          }`}>
+            {totalResults}
+          </span>
+        </button>
+
+        <button
+          onClick={() => setActiveSourceTab('linkedin')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 whitespace-nowrap ${
+            activeSourceTab === 'linkedin'
+              ? 'bg-blue-600 text-white shadow-xs'
+              : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+          }`}
+        >
+          <span className="h-2 w-2 rounded-full bg-blue-400"></span>
+          <span>LinkedIn</span>
+        </button>
+
+        <button
+          onClick={() => setActiveSourceTab('naukri')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 whitespace-nowrap ${
+            activeSourceTab === 'naukri'
+              ? 'bg-indigo-600 text-white shadow-xs'
+              : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+          }`}
+        >
+          <span className="h-2 w-2 rounded-full bg-indigo-400"></span>
+          <span>Naukri</span>
+        </button>
+
+        <button
+          onClick={() => setActiveSourceTab('indeed')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 whitespace-nowrap ${
+            activeSourceTab === 'indeed'
+              ? 'bg-sky-600 text-white shadow-xs'
+              : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+          }`}
+        >
+          <span className="h-2 w-2 rounded-full bg-sky-400"></span>
+          <span>Indeed</span>
+        </button>
+
+        <button
+          onClick={() => setActiveSourceTab('glassdoor')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 whitespace-nowrap ${
+            activeSourceTab === 'glassdoor'
+              ? 'bg-emerald-600 text-white shadow-xs'
+              : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+          }`}
+        >
+          <span className="h-2 w-2 rounded-full bg-emerald-400"></span>
+          <span>Glassdoor</span>
+        </button>
+      </div>
+
+      {/* Conditional View: All Jobs vs Platform Search Tabs */}
+      {activeSourceTab === 'all' ? (
+        <>
+          {/* Main Search Panel */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
         <form onSubmit={handleSearch} className="grid grid-cols-1 md:grid-cols-12 gap-3">
           <div className="md:col-span-5 relative">
@@ -766,6 +847,15 @@ export default function JobSearchPage({ onNavigate }) {
             );
           })}
         </div>
+      )}
+        </>
+      ) : (
+        <ExternalPlatformSearchCard
+          platformId={activeSourceTab}
+          profile={activeProfile}
+          activeResume={resumesList.find(r => r.id === activeResumeId)}
+          onNavigate={onNavigate}
+        />
       )}
     </div>
   );
