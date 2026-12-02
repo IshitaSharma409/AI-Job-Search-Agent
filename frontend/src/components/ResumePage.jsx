@@ -18,6 +18,8 @@ export default function ResumePage({ onNavigate }) {
   const [isEditingName, setIsEditingName] = useState(false);
   const [skills, setSkills] = useState([]);
   const [summary, setSummary] = useState('');
+  const [desiredRolesInput, setDesiredRolesInput] = useState('');
+  const [locationInput, setLocationInput] = useState('');
   const [newSkillInput, setNewSkillInput] = useState('');
   
   const [uploading, setUploading] = useState(false);
@@ -44,11 +46,15 @@ export default function ResumePage({ onNavigate }) {
         setFullName(profData.full_name || '');
         setSkills(profData.skills || []);
         setSummary(profData.summary || '');
+        setDesiredRolesInput((profData.desired_roles || []).join(', '));
+        setLocationInput(profData.location || (profData.preferences?.preferred_locations?.[0] || ''));
       } else {
         setProfile(null);
         setFullName('');
         setSkills([]);
         setSummary('');
+        setDesiredRolesInput('');
+        setLocationInput('');
       }
 
       // 2. Load list of uploaded resumes
@@ -177,13 +183,19 @@ export default function ResumePage({ onNavigate }) {
     setSaveSuccess(null);
 
     try {
+      const parsedDesiredRoles = desiredRolesInput
+        .split(',')
+        .map(r => r.trim())
+        .filter(Boolean);
+      const cleanLoc = locationInput.trim();
       await updateProfile({
         full_name: fullName.trim() || undefined,
         summary: summary,
+        location: cleanLoc || undefined,
         skills: skills,
-        desired_roles: ['Data Analyst', 'AI Engineer', 'Python Backend Developer'],
-        preferred_locations: ['Remote', 'India'],
-        work_arrangement: 'Remote',
+        desired_roles: parsedDesiredRoles,
+        preferred_locations: cleanLoc ? [cleanLoc] : [],
+        work_arrangement: profile?.preferences?.work_arrangement || 'Remote',
       });
       setIsEditingName(false);
       setSaveSuccess('Candidate profile and skills taxonomy updated successfully!');
@@ -507,6 +519,34 @@ export default function ResumePage({ onNavigate }) {
                     <span>{profile.location}</span>
                   </span>
                 )}
+              </div>
+            </div>
+
+            {/* Target Job Roles & Location */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
+                  Target Job Titles (comma-separated)
+                </label>
+                <input
+                  type="text"
+                  value={desiredRolesInput}
+                  onChange={(e) => setDesiredRolesInput(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                  placeholder="e.g. Data Analyst, Machine Learning Engineer"
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
+                  Preferred Location
+                </label>
+                <input
+                  type="text"
+                  value={locationInput}
+                  onChange={(e) => setLocationInput(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                  placeholder="e.g. Shimla, India, Remote"
+                />
               </div>
             </div>
 

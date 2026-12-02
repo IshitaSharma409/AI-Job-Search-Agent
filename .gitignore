@@ -19,6 +19,9 @@ build/
 .env.*
 !.env.example
 .streamlit/secrets.toml
+tokens/
+tokens.zip
+*tokens*.json
 
 # Node / Frontend
 node_modules/

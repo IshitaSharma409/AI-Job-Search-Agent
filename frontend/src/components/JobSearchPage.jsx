@@ -11,12 +11,16 @@ import {
   listResumes, selectActiveResume, getProfile 
 } from '../services/api';
 import ExternalPlatformSearchCard from './ExternalPlatformSearchCard';
+import { deriveSearchTermsFromProfile, buildKeywordsString } from '../utils/externalJobLinks';
 
 export default function JobSearchPage({ onNavigate }) {
-  const [query, setQuery] = useState('');
-  const [location, setLocation] = useState('Remote');
+  const [titleInput, setTitleInput] = useState('');
+  const [keywordsInput, setKeywordsInput] = useState('');
+  const [keywordsEditedManually, setKeywordsEditedManually] = useState(false);
+  const [location, setLocation] = useState('');
   const [workArrangement, setWorkArrangement] = useState('');
   const [minScore, setMinScore] = useState(0);
+  const [searchValidationMsg, setSearchValidationMsg] = useState(null);
 
   // Source tab state: 'all' | 'linkedin' | 'naukri' | 'indeed' | 'glassdoor'
   const [activeSourceTab, setActiveSourceTab] = useState('all');
@@ -53,11 +57,26 @@ export default function JobSearchPage({ onNavigate }) {
     const init = async () => {
       await loadSourcePlatforms();
       await loadApplicationState();
-      const currentActiveId = await loadResumeContext();
-      await handleSearch(null, currentActiveId);
+      const ctx = await loadResumeContext();
+      await handleSearch(null, ctx.resumeId, {
+        title: ctx.terms?.role || '',
+        keywords: ctx.terms?.keywords || '',
+        location: ctx.terms?.location || '',
+        allowEmptyBrowse: true,
+      });
     };
     init();
   }, []);
+
+  const applyDerivedTerms = (prof) => {
+    const terms = deriveSearchTermsFromProfile(prof);
+    setTitleInput(terms.role || '');
+    setKeywordsInput(terms.keywords || '');
+    setLocation(terms.location || '');
+    setKeywordsEditedManually(false);
+    setSearchValidationMsg(null);
+    return terms;
+  };
 
   const loadResumeContext = async () => {
     try {
@@ -65,7 +84,11 @@ export default function JobSearchPage({ onNavigate }) {
       setResumesList(Array.isArray(list) ? list : []);
 
       const prof = await getProfile().catch(() => null);
-      if (prof) setActiveProfile(prof);
+      let terms = null;
+      if (prof) {
+        setActiveProfile(prof);
+        terms = applyDerivedTerms(prof);
+      }
 
       const activeData = await getActiveResume().catch(() => null);
       if (activeData?.has_active && activeData?.resume) {
@@ -77,12 +100,13 @@ export default function JobSearchPage({ onNavigate }) {
           skillsCount: res.skills_count || 0,
           filename: res.filename || 'resume',
         });
-        return res.id;
+        return { resumeId: res.id, terms };
       }
+      return { resumeId: null, terms };
     } catch (err) {
       console.error('Error loading resume context:', err);
     }
-    return null;
+    return { resumeId: null, terms: null };
   };
 
   const handleSwitchResume = async (resumeId) => {
@@ -91,7 +115,11 @@ export default function JobSearchPage({ onNavigate }) {
     try {
       await selectActiveResume(resumeId);
       const prof = await getProfile().catch(() => null);
-      if (prof) setActiveProfile(prof);
+      let terms = null;
+      if (prof) {
+        setActiveProfile(prof);
+        terms = applyDerivedTerms(prof);
+      }
       const selected = resumesList.find(r => r.id === resumeId);
       if (selected) {
         setCandidateProfileInfo({
@@ -101,7 +129,12 @@ export default function JobSearchPage({ onNavigate }) {
           filename: selected.filename || 'resume',
         });
       }
-      await handleSearch(null, resumeId);
+      await handleSearch(null, resumeId, {
+        title: terms?.role || '',
+        keywords: terms?.keywords || '',
+        location: terms?.location || '',
+        allowEmptyBrowse: true,
+      });
     } catch (err) {
       console.error('Error switching active resume:', err);
     } finally {
@@ -150,21 +183,50 @@ export default function JobSearchPage({ onNavigate }) {
     setSelectedSourceIds(new Set());
   };
 
-  const handleSearch = async (e, resumeIdOverride) => {
+  const handleTitleChange = (val) => {
+    setTitleInput(val);
+    setSearchValidationMsg(null);
+    if (!keywordsEditedManually) {
+      const derivedSkills = (activeProfile?.skills || []).slice(0, 3);
+      setKeywordsInput(buildKeywordsString(val, derivedSkills));
+    }
+  };
+
+  const handleKeywordsChange = (val) => {
+    setKeywordsInput(val);
+    setKeywordsEditedManually(true);
+    setSearchValidationMsg(null);
+  };
+
+  const handleSearch = async (e, resumeIdOverride, overrides = {}) => {
     if (e) e.preventDefault();
+
+    const effectiveTitle = (overrides.title !== undefined ? overrides.title : titleInput).trim();
+    const effectiveKeywords = (overrides.keywords !== undefined ? overrides.keywords : keywordsInput).trim();
+    const effectiveLocation = (overrides.location !== undefined ? overrides.location : location).trim();
+    const effectiveQuery = (effectiveKeywords || effectiveTitle).trim();
+
+    if (!overrides.allowEmptyBrowse && !effectiveTitle && !effectiveKeywords) {
+      setSearchValidationMsg('Please enter a job title or search keywords (or select a resume with extracted skills) before searching.');
+      return;
+    }
+
+    setSearchValidationMsg(null);
     setLoading(true);
     setError(null);
 
     try {
-      const sourcesPayload = selectedSourceIds.size > 0 
-        ? Array.from(selectedSourceIds) 
+      const sourcesPayload = selectedSourceIds.size > 0
+        ? Array.from(selectedSourceIds)
         : null;
 
       const resumeToUse = resumeIdOverride !== undefined ? resumeIdOverride : activeResumeId;
 
       const data = await searchJobs({
-        query: query,
-        location: location,
+        query: effectiveQuery,
+        title: effectiveTitle,
+        keywords: effectiveKeywords,
+        location: effectiveLocation,
         work_arrangement: workArrangement || null,
         sources: sourcesPayload,
         resume_id: resumeToUse,
@@ -405,29 +467,43 @@ export default function JobSearchPage({ onNavigate }) {
           {/* Main Search Panel */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
         <form onSubmit={handleSearch} className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-5 relative">
-            <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-3.5" />
+          <div className="md:col-span-3 relative">
+            <Briefcase className="h-4 w-4 text-slate-400 absolute left-3.5 top-3.5" />
             <input
               type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Keywords (e.g. Python, AI Engineer, FastAPI)..."
+              value={titleInput}
+              onChange={(e) => handleTitleChange(e.target.value)}
+              placeholder="Job title (e.g. Data Analyst)..."
+              aria-label="Job Title"
               className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
             />
           </div>
 
           <div className="md:col-span-4 relative">
+            <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-3.5" />
+            <input
+              type="text"
+              value={keywordsInput}
+              onChange={(e) => handleKeywordsChange(e.target.value)}
+              placeholder="Keywords (e.g. Python SQL FastAPI)..."
+              aria-label="Search Keywords"
+              className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+            />
+          </div>
+
+          <div className="md:col-span-3 relative">
             <MapPin className="h-4 w-4 text-slate-400 absolute left-3.5 top-3.5" />
             <input
               type="text"
               value={location}
               onChange={(e) => setLocation(e.target.value)}
-              placeholder="Location (e.g. Remote, India, Bengaluru)..."
+              placeholder="Location (e.g. Remote, India)..."
+              aria-label="Target Location"
               className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
             />
           </div>
 
-          <div className="md:col-span-3 flex space-x-2">
+          <div className="md:col-span-2 flex space-x-2">
             <button
               type="submit"
               disabled={loading}
@@ -450,6 +526,31 @@ export default function JobSearchPage({ onNavigate }) {
             </button>
           </div>
         </form>
+
+        {/* Exact Search Terms Preview */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span>
+              <strong className="text-slate-700">Title:</strong> {titleInput.trim() || 'Not specified'}
+            </span>
+            <span>
+              <strong className="text-slate-700">Keywords:</strong> {keywordsInput.trim() || titleInput.trim() || 'Not specified'}
+            </span>
+            <span>
+              <strong className="text-slate-700">Location:</strong> {location.trim() || 'Any'}
+            </span>
+          </div>
+          <span className="text-[11px] text-slate-400">
+            Internal results are matched locally against your selected resume
+          </span>
+        </div>
+
+        {searchValidationMsg && (
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center space-x-2">
+            <AlertCircle className="h-4 w-4 text-amber-600 flex-shrink-0" />
+            <span>{searchValidationMsg}</span>
+          </div>
+        )}
 
         {/* Multi-Source Platform Filter Drawer */}
         {showSourceFilter && (
@@ -495,20 +596,31 @@ export default function JobSearchPage({ onNavigate }) {
                       className="mt-0.5 rounded text-emerald-600 focus:ring-emerald-500"
                     />
                     <div className="flex-1 space-y-0.5">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-slate-800">{platform.name}</span>
                         {isConnected ? (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">
-                            Live API
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold whitespace-nowrap">
+                            {platform.status_label || 'Connected'}
+                          </span>
+                        ) : platform.status === 'access_unavailable' ? (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-semibold whitespace-nowrap" title={platform.compliance_note}>
+                            Access unavailable
+                          </span>
+                        ) : platform.status === 'not_configured' ? (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-semibold whitespace-nowrap" title={platform.compliance_note}>
+                            Not configured
                           </span>
                         ) : (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold" title={platform.compliance_note}>
-                            Key Required
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold whitespace-nowrap" title={platform.compliance_note}>
+                            {platform.status_label || 'Key Required'}
                           </span>
                         )}
                       </div>
                       <p className="text-[11px] text-slate-500 leading-tight">
                         {platform.access_method}
+                        {typeof platform.configured_boards_count === 'number' && platform.configured_boards_count > 0
+                          ? ` (${platform.configured_boards_count} boards configured)`
+                          : ''}
                       </p>
                     </div>
                   </label>
@@ -579,12 +691,23 @@ export default function JobSearchPage({ onNavigate }) {
         {sourcesUnavailable.length > 0 && (
           <div className="pt-2 border-t border-slate-200/60 flex items-start space-x-2 text-slate-600">
             <ShieldAlert className="h-4 w-4 text-amber-600 flex-shrink-0 mt-0.5" />
-            <div>
+            <div className="space-y-1">
               <span className="font-bold text-slate-800">
-                Restricted / Enterprise Platforms ({sourcesUnavailable.length}):
+                Unavailable / Unconfigured Sources ({sourcesUnavailable.length}):
               </span>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                {sourcesUnavailable.map(u => u.name).join(', ')} require enterprise partner API credentials. Unauthorized scraping is blocked per platform terms of service.
+              <div className="flex flex-wrap gap-1.5 mt-0.5">
+                {sourcesUnavailable.map((u, idx) => (
+                  <span
+                    key={u.id || idx}
+                    className="text-[11px] px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700"
+                    title={u.reason}
+                  >
+                    {u.name}: <strong>{u.status_label || u.status}</strong>
+                  </span>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Enterprise portals require official partner APIs (no scraping); ATS feeds without reachable boards show their status above.
               </p>
             </div>
           </div>

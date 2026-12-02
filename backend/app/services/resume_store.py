@@ -66,24 +66,28 @@ class ResumeStore:
         if candidate_name in ("Not detected", "Candidate", "1"):
             candidate_name = None
 
+        parsed_location = parsed_data.get("location")
+        preferred_locations = [parsed_location] if parsed_location else []
+        desired_roles = [r for r in (parsed_data.get("desired_roles") or []) if r]
+
         profile = {
             "profile_id": profile_id,
             "resume_id": resume_id,
             "full_name": candidate_name,
             "email": parsed_data.get("email"),
             "phone": parsed_data.get("phone"),
-            "location": parsed_data.get("location"),
+            "location": parsed_location,
             "summary": parsed_data.get("summary"),
             "skills": parsed_data.get("skills", []),
             "education": parsed_data.get("education", []),
             "experience": parsed_data.get("experience", []),
             "projects": parsed_data.get("projects", []),
-            "desired_roles": ["Data Analyst", "AI Engineer", "Software Developer"],
-            "preferred_locations": ["Remote", "India"],
+            "desired_roles": desired_roles,
+            "preferred_locations": preferred_locations,
             "work_arrangement": "Remote",
             "preferences": {
                 "work_arrangement": "Remote",
-                "preferred_locations": ["Remote", "India"],
+                "preferred_locations": preferred_locations,
                 "employment_type": "Full-time",
             },
             "updated_at": now,
@@ -180,6 +184,8 @@ class ResumeStore:
             self.resumes[target_id]["skills_count"] = len(update_data["skills"])
         if "desired_roles" in update_data:
             profile["desired_roles"] = update_data["desired_roles"]
+        if "location" in update_data and update_data["location"] is not None:
+            profile["location"] = update_data["location"]
         if "preferred_locations" in update_data:
             profile["preferred_locations"] = update_data["preferred_locations"]
             if "preferences" not in profile or not isinstance(profile["preferences"], dict):

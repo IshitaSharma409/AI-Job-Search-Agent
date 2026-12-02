@@ -67,6 +67,7 @@ async def upload_resume(file: UploadFile = File(...)) -> Dict[str, Any]:
         "summary": parsed["summary"],
         "skills_detected": parsed["skills"],
         "skills_count": len(parsed["skills"]),
+        "desired_roles": parsed.get("desired_roles", []),
         "education": parsed.get("education", []),
         "experience": parsed.get("experience", []),
         "projects": parsed.get("projects", []),

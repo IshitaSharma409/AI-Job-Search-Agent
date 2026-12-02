@@ -93,7 +93,9 @@ export const getSourcePlatforms = async () => {
 export const searchJobs = async (params = {}) => {
   const payload = {
     query: params.query || '',
-    location: params.location || 'Remote',
+    title: params.title ?? null,
+    keywords: params.keywords ?? null,
+    location: params.location ?? '',
     work_arrangement: params.work_arrangement || null,
     limit: params.limit || 50,
     sources: params.sources && params.sources.length > 0 ? params.sources : null,

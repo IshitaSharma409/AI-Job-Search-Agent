@@ -9,6 +9,7 @@ import {
   syncExistingJobs, createApplication, getActiveResume 
 } from '../services/api';
 import ExternalPlatformSearchCard from './ExternalPlatformSearchCard';
+import { deriveSearchTermsFromProfile } from '../utils/externalJobLinks';
 
 export default function Dashboard({ onNavigate }) {
   const [loading, setLoading] = useState(true);
@@ -46,8 +47,16 @@ export default function Dashboard({ onNavigate }) {
       const apps = await getApplications().catch(() => []);
       setApplications(apps);
 
-      // 3. Fetch Real Recommended Jobs from active sources
-      const jobsResponse = await searchJobs({ query: '', location: 'Remote', limit: 6 }).catch(() => null);
+      // 3. Fetch Real Recommended Jobs from active sources using selected profile terms (no PII sent externally)
+      const derivedTerms = deriveSearchTermsFromProfile(profData);
+      const jobsResponse = await searchJobs({
+        query: derivedTerms.keywords || '',
+        title: derivedTerms.role || '',
+        keywords: derivedTerms.keywords || '',
+        location: derivedTerms.location || '',
+        resume_id: activeResData?.resume?.id || null,
+        limit: 6,
+      }).catch(() => null);
       if (jobsResponse?.results) {
         setRecommendedJobs(jobsResponse.results);
         if (jobsResponse.total_results) {

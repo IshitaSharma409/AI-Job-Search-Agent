@@ -148,12 +148,16 @@ def test_jobs_router_endpoints():
     data = response.json()
     assert data["total_results"] >= 1
     assert "results" in data
+    assert len(data["results"]) >= 1
+    first_job = data["results"][0]
+    job_id = first_job["id"]
 
     # GET job detail
-    r_detail = requests.get(f"{BASE_URL}{settings.API_V1_PREFIX}/jobs/job_demo_1")
+    r_detail = requests.get(f"{BASE_URL}{settings.API_V1_PREFIX}/jobs/{job_id}")
     assert r_detail.status_code == 200
     detail = r_detail.json()
-    assert detail["title"] == "Machine Learning Engineer"
+    assert detail["id"] == job_id
+    assert detail["title"] == first_job["title"]
     assert "score_breakdown" in detail
 
 

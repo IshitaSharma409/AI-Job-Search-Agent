@@ -56,6 +56,7 @@ def test_gitignore_protects_secrets_and_data():
         "*.db",
         "*.pdf",
         ".job_vectors",
+        "tokens/",
     ]
     for rule in rules:
         assert rule in content, f"Rule '{rule}' missing in .gitignore"

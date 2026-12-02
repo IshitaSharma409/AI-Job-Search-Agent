@@ -128,38 +128,52 @@ def test_derive_search_terms_with_viru_sharma_profile():
 
 
 def test_missing_resume_behavior():
-    """Verify safe fallback behavior when no resume is uploaded or selected."""
+    """Verify safe behavior when no resume is uploaded or selected (never fabricates a title)."""
     terms_empty = derive_search_terms(None)
     assert terms_empty["has_resume"] is False
     assert terms_empty["candidate_name"] is None
-    assert terms_empty["role"] is not None
-    assert terms_empty["location"] is not None
+    assert terms_empty["role"] == ""
+    assert terms_empty["keywords"] == ""
+    assert terms_empty["has_valid_search_terms"] is False
+    assert terms_empty["can_launch"] is False
+    assert terms_empty["validation_message"]
 
     full_empty = generate_all_external_search_links(None)
     assert full_empty["has_resume"] is False
+    assert full_empty["can_launch"] is False
     assert len(full_empty["platforms"]) == 4
+    for pid in ["linkedin", "naukri", "indeed", "glassdoor"]:
+        assert full_empty["platforms"][pid]["url"] == ""
+        assert full_empty["platforms"][pid]["can_launch"] is False
 
 
-def test_missing_location_behavior():
-    """Verify missing location falls back gracefully without breaking URLs."""
-    profile_no_loc = {
-        "full_name": "Test Candidate",
-        "desired_roles": ["Backend Developer"],
-        "skills": ["Python", "FastAPI"],
+def test_missing_location_and_skills_not_titles():
+    """Verify missing location, empty-keyword guard, and that skills never become job titles."""
+    profile_skills_only = {
+        "full_name": "Skill Only Candidate",
+        "desired_roles": ["Python", "SQL", "Docker"],
+        "skills": ["Python", "SQL", "Docker"],
         "location": None,
         "preferred_locations": [],
+        "experience": [],
     }
 
-    terms = derive_search_terms(profile_no_loc)
-    assert terms["location"] == "Remote"
+    terms = derive_search_terms(profile_skills_only)
+    assert terms["role"] == "", "Bare skills must never be converted into a job title"
+    assert "Python" in terms["keywords"]
+    assert terms["location"] == ""
+    assert terms["validation_message"] is not None
+
+    # Empty keywords must not produce a broken external URL
+    assert build_platform_search_url("linkedin", "", "Remote") == ""
 
     url = build_platform_search_url("linkedin", "Backend Developer Python", "")
     assert "keywords=" in url
-    assert "location=" not in url or url.endswith("location=")
+    assert "location=" not in url
 
 
 def test_user_custom_overrides():
-    """Verify user can override role and location without changing the stored resume."""
+    """Verify user can override role, keywords, and location without changing the stored resume."""
     profile = {
         "full_name": "Viru Sharma",
         "skills": ["Python", "SQL", "Excel"],
@@ -171,9 +185,10 @@ def test_user_custom_overrides():
         profile=profile,
         override_role="Senior AI Engineer",
         override_location="Hyderabad",
+        override_keywords="Senior AI Engineer FastAPI PyTorch",
     )
 
     assert terms["role"] == "Senior AI Engineer"
     assert terms["location"] == "Hyderabad"
-    assert "Senior AI Engineer" in terms["keywords"]
-    assert "Hyderabad" in terms["location"]
+    assert terms["keywords"] == "Senior AI Engineer FastAPI PyTorch"
+    assert terms["can_launch"] is True

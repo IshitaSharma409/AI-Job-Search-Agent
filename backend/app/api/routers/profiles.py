@@ -16,6 +16,7 @@ router = APIRouter(prefix="/profiles", tags=["Profiles"])
 class ProfileUpdateRequest(BaseModel):
     full_name: Optional[str] = Field(default=None, description="Candidate full name")
     summary: Optional[str] = Field(default=None, description="Candidate professional summary")
+    location: Optional[str] = Field(default=None, description="Candidate location")
     skills: List[str] = Field(default_factory=list, description="User-reviewed skills list")
     desired_roles: List[str] = Field(default_factory=list, description="Target job titles")
     preferred_locations: List[str] = Field(default_factory=list, description="Preferred job locations")
@@ -28,7 +29,6 @@ async def get_current_profile() -> Dict[str, Any]:
     active_profile = resume_store.get_active_profile()
 
     if not active_profile:
-        # Check if user has uploaded resume.pdf in workspace as initial seed
         return {
             "has_profile": False,
             "profile_id": None,
@@ -39,12 +39,13 @@ async def get_current_profile() -> Dict[str, Any]:
             "location": None,
             "summary": None,
             "skills": [],
+            "desired_roles": [],
             "education": [],
             "experience": [],
             "projects": [],
             "preferences": {
                 "work_arrangement": "Remote",
-                "preferred_locations": ["Remote", "India"],
+                "preferred_locations": [],
                 "employment_type": "Full-time"
             },
             "message": "No candidate profile yet. Please upload a resume to get started.",
@@ -60,12 +61,13 @@ async def get_current_profile() -> Dict[str, Any]:
         "location": active_profile.get("location"),
         "summary": active_profile.get("summary") or "Candidate profile extracted from resume.",
         "skills": active_profile.get("skills", []),
+        "desired_roles": active_profile.get("desired_roles", []),
         "education": active_profile.get("education", []),
         "experience": active_profile.get("experience", []),
         "projects": active_profile.get("projects", []),
         "preferences": {
             "work_arrangement": active_profile.get("work_arrangement", "Remote"),
-            "preferred_locations": active_profile.get("preferred_locations", ["Remote", "India"]),
+            "preferred_locations": active_profile.get("preferred_locations", []),
             "employment_type": "Full-time"
         },
         "updated_at": active_profile.get("updated_at"),
